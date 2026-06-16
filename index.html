@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>My Car Tracker</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f4f4f4; color: #222; font-size: 15px; }
+  header { background: #1a73e8; color: #fff; padding: 16px; text-align: center; font-size: 18px; font-weight: 600; letter-spacing: 0.02em; }
+  .summary { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; padding: 14px; }
+  .stat { background: #fff; border-radius: 10px; padding: 12px; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+  .stat-label { font-size: 11px; color: #666; margin-bottom: 4px; }
+  .stat-val { font-size: 22px; font-weight: 700; }
+  .tab-bar { display: flex; margin: 0 14px 14px; gap: 8px; }
+  .tab { flex: 1; padding: 10px; border: 1.5px solid #1a73e8; border-radius: 8px; background: #fff; color: #1a73e8; font-size: 14px; font-weight: 600; cursor: pointer; text-align: center; }
+  .tab.active { background: #1a73e8; color: #fff; }
+  .car-section { display: none; padding: 0 14px 24px; }
+  .car-section.active { display: block; }
+  .section-label { font-size: 11px; font-weight: 700; color: #888; text-transform: uppercase; letter-spacing: 0.06em; margin: 14px 0 8px; }
+  .card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+  .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .card-title { font-size: 14px; font-weight: 600; color: #222; }
+  .badge { font-size: 11px; padding: 3px 9px; border-radius: 99px; font-weight: 600; }
+  .badge-ok { background: #e6f4ea; color: #1e7e34; }
+  .badge-warn { background: #fff3cd; color: #856404; }
+  .badge-exp { background: #fde8e8; color: #b91c1c; }
+  .field-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .field-row label { font-size: 12px; color: #666; min-width: 85px; }
+  .field-row input { flex: 1; font-size: 13px; padding: 7px 10px; border: 1px solid #ddd; border-radius: 8px; background: #f9f9f9; color: #222; }
+  .days-txt { font-size: 12px; color: #888; min-width: 64px; text-align: right; }
+  .service-status { margin-top: 10px; padding: 10px 12px; border-radius: 8px; font-size: 13px; font-weight: 500; }
+  .s-ok { background: #e6f4ea; color: #1e7e34; }
+  .s-warn { background: #fff3cd; color: #856404; }
+  .s-due { background: #fde8e8; color: #b91c1c; }
+  .s-na { background: #f0f0f0; color: #666; }
+</style>
+</head>
+<body>
+
+<header>🚗 My Car Tracker</header>
+
+<div class="summary" id="summary"></div>
+
+<div class="tab-bar">
+  <div class="tab active" onclick="switchCar(0)" id="tab0">Car 1</div>
+  <div class="tab" onclick="switchCar(1)" id="tab1">Car 2</div>
+</div>
+
+<div id="car-0" class="car-section active"></div>
+<div id="car-1" class="car-section"></div>
+
+<script>
+const DOCS = ['Insurance','PUC (Pollution)','RC (Registration)','Fitness Certificate'];
+const SERVICE_INTERVAL = 10000;
+const STORAGE_KEY = 'carTrackerData';
+
+function loadState() {
+  try {
+    const d = localStorage.getItem(STORAGE_KEY);
+    if (d) return JSON.parse(d);
+  } catch(e) {}
+  return {
+    cars: [
+      { name:'Car 1', docs:{}, lastServiceKm:'', currentKm:'' },
+      { name:'Car 2', docs:{}, lastServiceKm:'', currentKm:'' }
+    ]
+  };
+}
+
+function saveState() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e) {}
+}
+
+let state = loadState();
+
+function daysLeft(dateStr) {
+  if (!dateStr) return null;
+  return Math.ceil((new Date(dateStr) - new Date()) / 86400000);
+}
+
+function badgeClass(days) {
+  if (days === null) return 'badge-warn';
+  if (days < 0) return 'badge-exp';
+  if (days <= 30) return 'badge-warn';
+  return 'badge-ok';
+}
+
+function badgeText(days) {
+  if (days === null) return 'Not set';
+  if (days < 0) return 'Expired';
+  if (days <= 30) return days + 'd left';
+  return 'Valid';
+}
+
+function daysNote(days) {
+  if (days === null) return '';
+  if (days < 0) return '<span style="color:#b91c1c;font-size:12px">Expired ' + Math.abs(days) + 'd ago</span>';
+  return '<span style="font-size:12px;color:#888">' + days + 'd left</span>';
+}
+
+function renderCar(idx) {
+  const car = state.cars[idx];
+  const el = document.getElementById('car-' + idx);
+
+  const lastKm = parseInt(car.lastServiceKm) || 0;
+  const curKm = parseInt(car.currentKm) || 0;
+  const nextKm = lastKm + SERVICE_INTERVAL;
+  const rem = nextKm - curKm;
+
+  let svcClass = 's-na', svcMsg = 'ℹ️ Enter km details to track service';
+  if (car.lastServiceKm && car.currentKm) {
+    if (rem <= 0) { svcClass='s-due'; svcMsg='⚠️ Service OVERDUE by ' + Math.abs(rem).toLocaleString() + ' km!'; }
+    else if (rem <= 1000) { svcClass='s-warn'; svcMsg='🔔 Service due in ' + rem.toLocaleString() + ' km'; }
+    else { svcClass='s-ok'; svcMsg='✅ Next service in ' + rem.toLocaleString() + ' km (at ' + nextKm.toLocaleString() + ' km)'; }
+  }
+
+  const docsHtml = DOCS.map(doc => {
+    const val = car.docs[doc] || '';
+    const days = daysLeft(val);
+    return `<div class="card">
+      <div class="card-header">
+        <span class="card-title">📄 ${doc}</span>
+        <span class="badge ${badgeClass(days)}">${badgeText(days)}</span>
+      </div>
+      <div class="field-row">
+        <label>Expiry date</label>
+        <input type="date" value="${val}" onchange="updateDoc(${idx},'${doc}',this.value)" />
+        <span class="days-txt">${daysNote(days)}</span>
+      </div>
+    </div>`;
+  }).join('');
+
+  el.innerHTML = `
+    <div class="section-label">📋 Documents</div>
+    ${docsHtml}
+    <div class="section-label" style="margin-top:18px">🔧 Service Tracker (every 10,000 km)</div>
+    <div class="card">
+      <div class="service-status ${svcClass}">${svcMsg}</div>
+      <div class="field-row" style="margin-top:10px">
+        <label>Last service km</label>
+        <input type="number" placeholder="e.g. 20000" value="${car.lastServiceKm}" onchange="updateKm(${idx},'lastServiceKm',this.value)" />
+      </div>
+      <div class="field-row">
+        <label>Current km</label>
+        <input type="number" placeholder="e.g. 24500" value="${car.currentKm}" onchange="updateKm(${idx},'currentKm',this.value)" />
+      </div>
+    </div>
+  `;
+}
+
+function updateDoc(carIdx, doc, val) {
+  state.cars[carIdx].docs[doc] = val;
+  saveState(); renderCar(carIdx); renderSummary();
+}
+
+function updateKm(carIdx, field, val) {
+  state.cars[carIdx][field] = val;
+  saveState(); renderCar(carIdx); renderSummary();
+}
+
+function switchCar(idx) {
+  document.querySelectorAll('.tab').forEach((t,i) => t.classList.toggle('active', i===idx));
+  document.querySelectorAll('.car-section').forEach((s,i) => s.classList.toggle('active', i===idx));
+}
+
+function renderSummary() {
+  let expired=0, expiring=0, svcAlerts=0;
+  state.cars.forEach(car => {
+    DOCS.forEach(doc => {
+      const d = daysLeft(car.docs[doc]);
+      if (d !== null && d < 0) expired++;
+      else if (d !== null && d <= 30) expiring++;
+    });
+    const last = parseInt(car.lastServiceKm)||0;
+    const cur = parseInt(car.currentKm)||0;
+    if (car.lastServiceKm && car.currentKm && (last+SERVICE_INTERVAL-cur)<=1000) svcAlerts++;
+  });
+  document.getElementById('summary').innerHTML = `
+    <div class="stat"><div class="stat-label">Expired Docs</div><div class="stat-val" style="color:${expired>0?'#b91c1c':'#1e7e34'}">${expired}</div></div>
+    <div class="stat"><div class="stat-label">Expiring Soon</div><div class="stat-val" style="color:${expiring>0?'#856404':'#1e7e34'}">${expiring}</div></div>
+    <div class="stat"><div class="stat-label">Service Alerts</div><div class="stat-val" style="color:${svcAlerts>0?'#856404':'#1e7e34'}">${svcAlerts}</div></div>
+    <div class="stat"><div class="stat-label">Cars Tracked</div><div class="stat-val" style="color:#1a73e8">2</div></div>
+  `;
+}
+
+renderSummary();
+renderCar(0);
+renderCar(1);
+</script>
+</body>
+</html>
